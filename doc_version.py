@@ -166,4 +166,4 @@ def upload_doc(filename: str, department_id: str, file_bytes: bytes, chapter="ç¬
 
 
 def get_current_vectors(department=None):
-    return doc_store.get_current_vectors(department=department)
+      return doc_store.get_current_vectors(department=department)

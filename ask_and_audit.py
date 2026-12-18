@@ -79,7 +79,7 @@ def ask_and_audit(
     )
 
     return {
-        "answer": answer,
-        "audit_id": audit["id"],
-        "latency_ms": latency_ms
+          "answer": answer,
+          "audit_id": audit["id"],
+          "latency_ms": latency_ms
     }
