@@ -1,7 +1,6 @@
 import time
-from audit_table import audits, create_audit_record
+from audit_table import create_audit_record
 
-# 模拟聊天记录表（只给前端展示，字段少）
 chat_history = []
 
 
@@ -9,20 +8,51 @@ def ask_and_audit(
     user: str,
     department: str,
     question: str,
-    answer: str,
-    recalled_chunks: list,
-    filter_condition: dict,
-    citations: list,
-    is_refusal: bool,
+    retrieve_fn,
+    answer_fn,
     model_name: str = "demo-model",
     config_version: str = "v1"
 ):
-    start = time.time()
+    """
+    P0-1 修复：
+      用 time.perf_counter() 包住真实的 retrieve_fn（检索）与 answer_fn（生成），
+      耗时按真实流程前后计算，不再同一毫秒取两次时间。
+    P0-2 修复：
+      filter_condition 只构造一次，检索和写审计共用同一个 flt。
+    """
+    start = time.perf_counter()
 
-    # 这里模拟“检索 + 生成”后的结果
-    latency_ms = int((time.time() - start) * 1000)
+    # 过滤条件只构造一次，检索和审计共用
+    flt = {"is_current": True, "department": department}
 
-    # 1. 写聊天记录（给前端展示）
+    # 1. 真实检索（按同一套过滤条件）
+    recalled_chunks = retrieve_fn(flt)
+
+    # 2. 真实生成回答
+    try:
+        answer, citations, is_refusal = answer_fn(question, recalled_chunks)
+    except Exception as e:
+        # 覆盖检索/模型异常失败路径：记录拒答/失败审计后继续抛出或标记
+        latency_ms = int((time.perf_counter() - start) * 1000)
+        create_audit_record(
+            user=user,
+            department=department,
+            question=question,
+            answer=f"生成失败：{e}",
+            recalled_chunks=recalled_chunks,
+            filter_condition=flt,
+            citations=[],
+            is_refusal=True,
+            latency_ms=latency_ms,
+            model_name=model_name,
+            config_version=config_version
+        )
+        raise
+
+    # 3. 真实耗时
+    latency_ms = int((time.perf_counter() - start) * 1000)
+
+    # 4. 写聊天记录表（给前端展示，字段少，不动）
     chat_history.append({
         "id": len(chat_history) + 1,
         "question": question,
@@ -30,14 +60,14 @@ def ask_and_audit(
         "time": time.time()
     })
 
-    # 2. 自动写审计表（给管理员/排错追溯）
+    # 5. 自动写审计表（复用同一个 flt）
     audit = create_audit_record(
         user=user,
         department=department,
         question=question,
         answer=answer,
         recalled_chunks=recalled_chunks,
-        filter_condition=filter_condition,
+        filter_condition=flt,
         citations=citations,
         is_refusal=is_refusal,
         latency_ms=latency_ms,
@@ -47,21 +77,6 @@ def ask_and_audit(
 
     return {
         "answer": answer,
-        "audit_id": audit["id"]
+        "audit_id": audit["id"],
+        "latency_ms": latency_ms
     }
-
-
-if __name__ == "__main__":
-    # 模拟一次问答
-    res = ask_and_audit(
-        user="zhangsan",
-        department="研发部",
-        question="报销标准是多少",
-        answer="根据当前生效文档回答：800元",
-        recalled_chunks=[{"doc_id": 2, "version": 2, "text": "报销800元", "score": 0.95}],
-        filter_condition={"is_current": True, "department": "研发部"},
-        citations=[{"doc_id": 2, "version": 2, "chapter": "第1章", "page": 1}],
-        is_refusal=False
-    )
-    print("问答返回：", res)
-    print("审计表里现在有：", len(audits), "条")
