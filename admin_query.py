@@ -15,6 +15,19 @@ def check_admin(user):
         raise PermissionError("403 Forbidden: 只有管理员能查审计")
 
 
+def _to_timestamp(val):
+    """统一把 float / datetime / ISO 字符串转为 float 时间戳。"""
+    if val is None:
+        return None
+    if isinstance(val, (int, float)):
+        return float(val)
+    if isinstance(val, datetime):
+        return val.timestamp()
+    if isinstance(val, str):
+        return datetime.fromisoformat(val).timestamp()
+    raise ValueError("时间参数必须是 float 时间戳、datetime 或 ISO 字符串")
+
+
 def _apply_filters(
     res,
     user=None,
@@ -23,16 +36,19 @@ def _apply_filters(
     end_time=None,
     is_refusal=None
 ):
+    start_ts = _to_timestamp(start_time)
+    end_ts = _to_timestamp(end_time)
+
     if user:
         res = [a for a in res if a["user"] == user]
     if department:
         res = [a for a in res if a["department"] == department]
     if is_refusal is not None:
         res = [a for a in res if a["is_refusal"] == is_refusal]
-    if start_time is not None:
-        res = [a for a in res if a["created_at"] >= start_time]
-    if end_time is not None:
-        res = [a for a in res if a["created_at"] <= end_time]
+    if start_ts is not None:
+        res = [a for a in res if a["created_at"] >= start_ts]
+    if end_ts is not None:
+        res = [a for a in res if a["created_at"] <= end_ts]
     return res
 
 

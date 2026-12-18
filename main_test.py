@@ -80,12 +80,26 @@ def test_acceptance():
     assert r3["message"] == "内容没有变化，不升版"
     assert r3["version"] == 2
 
-    # 6. 管理员查询/分页/详情/导出，导出复用筛选条件
+    # 6. 管理员查询/分页/时间筛选/详情/导出，导出复用筛选条件
     admin = {"username": "admin", "role": "admin"}
 
     page_data = list_audits(admin, user_filter="zhangsan", department="研发部", page=1, page_size=10)
     assert page_data["total"] == 1
     assert len(page_data["items"]) == 1
+
+    now = time.time()
+    page_time = list_audits(
+        admin, department="研发部",
+        start_time=now - 600, end_time=now + 600,
+        page=1, page_size=10
+    )
+    assert page_time["total"] == 1
+    page_time_empty = list_audits(
+        admin, department="研发部",
+        start_time=now + 3600,
+        page=1, page_size=10
+    )
+    assert page_time_empty["total"] == 0
 
     assert audit_detail(1, admin) is not None
     assert audit_detail(999, admin) is None
@@ -110,7 +124,7 @@ def test_acceptance():
         except PermissionError as e:
             assert "403" in str(e)
 
-    # 8. 失败路径覆盖：模型/检索异常时审计记录拒答且向上抛出
+    # 8. 失败路径覆盖：模型异常时审计记录拒答且向上抛出
     def broken_answer_fn(question, recalled_chunks):
         raise RuntimeError("模型调用异常")
 
@@ -119,15 +133,36 @@ def test_acceptance():
         ask_and_audit(
             user="zhangsan",
             department="研发部",
-            question="触发异常",
+            question="触发模型异常",
             retrieve_fn=retrieve_fn,
             answer_fn=broken_answer_fn
         )
-        raise AssertionError("异常路径未抛出")
+        raise AssertionError("模型异常路径未抛出")
     except RuntimeError as e:
         assert "模型调用异常" in str(e)
 
     assert len(audits) == before_err_audits + 1
+    assert audits[-1]["is_refusal"] is True
+    assert "生成失败" in audits[-1]["answer"]
+
+    # 9. 失败路径覆盖：检索异常时也要写审计且 is_refusal=True
+    def broken_retrieve_fn(flt):
+        raise RuntimeError("检索调用异常")
+
+    before_ret_err_audits = len(audits)
+    try:
+        ask_and_audit(
+            user="zhangsan",
+            department="研发部",
+            question="触发检索异常",
+            retrieve_fn=broken_retrieve_fn,
+            answer_fn=answer_fn
+        )
+        raise AssertionError("检索异常路径未抛出")
+    except RuntimeError as e:
+        assert "检索调用异常" in str(e)
+
+    assert len(audits) == before_ret_err_audits + 1
     assert audits[-1]["is_refusal"] is True
     assert "生成失败" in audits[-1]["answer"]
 

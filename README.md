@@ -1,12 +1,5 @@
-、
+# 节点二：审计与文档版本测试
 
-\# 节点二：审计与文档版本测试
-
-
-
-\## 1. 运行方式
-
+## 1. 运行方式
 ```powershell
-
-python main\_test.py
-
+python main_test.py
